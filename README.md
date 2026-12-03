@@ -62,10 +62,10 @@ With the API still running, use Node.js 22 (the CI version) in a second terminal
 ```bash
 cd dashboard
 npm ci
-npm run dev
+npm run dev -- --hostname 127.0.0.1
 ```
 
-Open the URL printed by Next.js. The dashboard proxies `/api/*` to `http://localhost:8000`; starting it alone does not start the API. For a local production build, run `npm run build` before `npm start`.
+Open the local URL printed by Next.js. The dashboard forwards `/api/backend/*` to `http://localhost:8000/api/*`; it does not start the API. To preview the production build locally, run `npm run build` and then `npm start -- --hostname 127.0.0.1`. Keep both services on loopback when testing with task data.
 
 ### Verification
 
@@ -80,7 +80,7 @@ These checks do not verify real provider calls or YouTube uploads.
 - **Caller authentication (`PIXELLE_API_TOKEN`)**: Mutating orchestrator endpoints (`POST /api/orchestrator/tasks*`, shot/video review, and `/publish`) require `Authorization: Bearer $PIXELLE_API_TOKEN` whenever `PIXELLE_API_TOKEN` or `PIXELLE_REQUIRE_AUTH=1` is set, and otherwise only allow loopback clients (`127.0.0.1`, `::1`, `localhost`).
 - **Loopback default binding**: `api/app.py` defaults to `--host 127.0.0.1`. Container deployments (`Dockerfile`) explicitly pass `--host 0.0.0.0` so port exposure remains explicit.
 - **Two-stage review & idempotent publish**: Publishing requires both video-level approval (`POST /review/approve`) and at least one approved shot with a clip asset, and persists an `uploading`/`published` lock in `publish_records` before uploading to YouTube to prevent duplicate uploads on retries.
-- **Single-operator model**: Multi-tenant per-user/workspace isolation on task listings is outside the current single-operator boundary; protect shared or remote deployments behind authenticated reverse proxies or `PIXELLE_API_TOKEN`.
+- **Single-operator model**: Multi-tenant per-user/workspace isolation on task listings is outside the current single-operator boundary; protect shared or remote deployments behind an authenticated reverse proxy. `PIXELLE_API_TOKEN` alone does not protect task listings.
 
 ## Operating Notes
 
