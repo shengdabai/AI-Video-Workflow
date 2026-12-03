@@ -46,40 +46,41 @@ This repository turns content work into a repeatable workflow: inputs, processin
 
 ### Python services (API & Orchestrator Worker)
 
-The Python services need the `ffmpeg` binary on `PATH`, and so do the API route tests (they start the video service). The Dockerfile and CI install it with apt.
+Start from the repository root. Install `uv` and put `ffmpeg` on `PATH` (for example, `brew install ffmpeg` on macOS). The project requires Python 3.11 or newer; the CI commands below select Python 3.13. The API tests also need `ffmpeg`.
 
 ```bash
-# Install ffmpeg first:
-#   macOS:          brew install ffmpeg
-#   Debian/Ubuntu:  sudo apt-get install -y ffmpeg
-uv sync --locked --extra dev         # Python dependencies + pytest, pytest-httpx, ruff
-uv run python api/app.py             # API server (binds 127.0.0.1:8000 by default)
-uv run python -m orchestrator.worker # background shot/asset worker
-uv run ruff check .                  # lint (CI runs the same check)
-uv run pytest                        # tests
+uv sync --locked --extra dev --python 3.13
+uv run --locked python api/app.py
 ```
+
+Open [API docs](http://127.0.0.1:8000/docs) or check [API health](http://127.0.0.1:8000/health). This starts the API, not the background worker, video generation, or publishing. For a full workflow, see the [orchestrator guide](ORCHESTRATOR_README.md) before starting `uv run --locked python -m orchestrator.worker` in another terminal. Use sample media first. Do not submit a publish request merely to test the setup.
 
 ### Dashboard (`dashboard/`)
 
-Run Next.js dashboard commands inside the `dashboard/` directory:
+With the API still running, use Node.js 22 (the CI version) in a second terminal, starting from the repository root:
 
 ```bash
 cd dashboard
-npm install
-npm run dev
-npm start
-npm run build
-npm run lint
+npm ci
+npm run dev -- --hostname 127.0.0.1
 ```
 
-Docs: `pip install -r requirements-docs.txt` and then `mkdocs build --strict`.
+Open the local URL printed by Next.js. The dashboard forwards `/api/backend/*` to `http://localhost:8000/api/*`; it does not start the API. To preview the production build locally, run `npm run build` and then `npm start -- --hostname 127.0.0.1`. Keep both services on loopback when testing with task data.
+
+### Verification
+
+- From the root: `uv run --locked ruff check .` and `uv run --locked pytest`.
+- From `dashboard/`: `npm run lint` and `npm run build`.
+- Docs: `pip install -r requirements-docs.txt` and then `mkdocs build --strict`.
+
+These checks do not verify real provider calls or YouTube uploads.
 
 ## Scope & Security Boundaries
 
 - **Caller authentication (`PIXELLE_API_TOKEN`)**: Mutating orchestrator endpoints (`POST /api/orchestrator/tasks*`, shot/video review, and `/publish`) require `Authorization: Bearer $PIXELLE_API_TOKEN` whenever `PIXELLE_API_TOKEN` or `PIXELLE_REQUIRE_AUTH=1` is set, and otherwise only allow loopback clients (`127.0.0.1`, `::1`, `localhost`).
 - **Loopback default binding**: `api/app.py` defaults to `--host 127.0.0.1`. Container deployments (`Dockerfile`) explicitly pass `--host 0.0.0.0` so port exposure remains explicit.
 - **Two-stage review & idempotent publish**: Publishing requires both video-level approval (`POST /review/approve`) and at least one approved shot with a clip asset, and persists an `uploading`/`published` lock in `publish_records` before uploading to YouTube to prevent duplicate uploads on retries.
-- **Single-operator model**: Multi-tenant per-user/workspace isolation on task listings is outside the current single-operator boundary; protect shared or remote deployments behind authenticated reverse proxies or `PIXELLE_API_TOKEN`.
+- **Single-operator model**: Multi-tenant per-user/workspace isolation on task listings is outside the current single-operator boundary; protect shared or remote deployments behind an authenticated reverse proxy. `PIXELLE_API_TOKEN` alone does not protect task listings.
 
 ## Operating Notes
 
